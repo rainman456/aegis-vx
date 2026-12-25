@@ -107,7 +107,7 @@ Keep automatic management disabled and the lab free of unrelated workloads durin
 2. **Manual memory restore.** Use the procedure below before testing automation.
 3. **Retirement.** Check how the pinned release handles a machine whose worker is stopped. Keep the old host isolated until stale execution is prevented. Verify controlled rejoin without a second writer or duplicate guard.
 4. **Guest crash handling.** In a disposable guest, verify core-pipe settings, caller identity through the trigger and availability of matching debug symbols. Restore a forensic copy on an isolated network with access only to required identity services. Confirm a readable core and useful backtrace. Try an EFI guest if the OCI kernel lacks required features.
-5. **Recorder feasibility.** Verify guest BTF, tracepoint names and minimal Aya program loading. Confirm a real event reaches an incident report before expanding coverage.
+5. **Recorder feasibility.** Run the [bpftime application test](bpf/flight-recorder/README.md). For the separate kernel backend verify guest BTF, tracepoint names and minimal Aya program loading. Confirm a real event reaches an incident report before expanding coverage.
 6. **Controller restart.** Restart after three ready healthy captures. Recover without taking another checkpoint. Repeat while a cutover is pending and verify one active machine.
 7. **Automated recovery.** Require the P0 tests, then repeat the manual experiment with the controller responsible for selection, fencing and cutover. Archive timings and failures separately.
 
@@ -155,7 +155,7 @@ Start the recorder with process and signal events. Add OOM victim reporting sepa
 1. Verify both workers and manual restore. Preserve raw evidence before making controller changes.
 2. Run the recovery tests and check probe targeting, source isolation, durable state and crash acknowledgement against the live CLI.
 3. Validate one automated worker recovery and controlled rejoin. Then test repeated crashes, cleanup failures and the isolated forensic copy.
-4. Add the minimal recorder only after guest feasibility passes. Defer multiple routes, host routing, additional tracepoints and an SDK rewrite until the single-route tests pass.
+4. Verify the application recorder inside a restored guest after the local tests pass. Defer multiple routes, host routing, additional tracepoints and an SDK rewrite until the single-route tests pass.
 
 ## 9. Measurement and evidence
 

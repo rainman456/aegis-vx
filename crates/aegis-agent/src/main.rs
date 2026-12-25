@@ -1,7 +1,8 @@
 mod catcher;
 
-use aegis_core::protocol::EventRecord;
-use axum::{routing::get, Json, Router};
+mod policy;
+mod recorder;
+use axum::{routing::get, Router};
 use clap::{Parser, Subcommand};
 use tracing_subscriber::EnvFilter;
 
@@ -30,20 +31,21 @@ async fn health() -> &'static str {
     "ok"
 }
 
-async fn events() -> Json<Vec<EventRecord>> {
-    Json(Vec::new())
-}
-
 async fn run_agent() -> anyhow::Result<()> {
-    let bind = std::env::var("AEGIS_AGENT_BIND").unwrap_or_else(|_| "0.0.0.0:9100".to_string());
+    let bind = std::env::var("AEGIS_AGENT_BIND").unwrap_or_else(|_| "127.0.0.1:9100".to_string());
+    let state = recorder::Shared::default();
+    let socket = tokio::net::UdpSocket::bind("127.0.0.1:9101").await?;
     let app = Router::new()
         .route("/health", get(health))
-        .route("/events", get(events));
-
+        .route("/events", get(recorder::events))
+        .route("/stats", get(recorder::stats))
+        .with_state(state.clone());
     let listener = tokio::net::TcpListener::bind(&bind).await?;
-    tracing::info!(%bind, "aegis-agent listening (recorder scaffold; aya eBPF lands after Gate 5)");
-    axum::serve(listener, app).await?;
-    Ok(())
+    tracing::info!(%bind,bpftime=cfg!(feature="bpftime"), "application recorder listening");
+    tokio::select! {
+        result=recorder::listen(socket,state)=>result,
+        result=axum::serve(listener,app)=>Ok(result?),
+    }
 }
 
 #[tokio::main]

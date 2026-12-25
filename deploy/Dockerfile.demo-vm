@@ -12,12 +12,13 @@ RUN ln -s /usr/local/bin/aegis-agent /usr/local/bin/aegis \
     && mkdir -p /var/crash
 
 ENV AEGIS_DEMO_BIND=0.0.0.0:8080 \
-    AEGIS_AGENT_BIND=0.0.0.0:9100 \
+    AEGIS_DEMO_RECORD=true \
+    AEGIS_AGENT_BIND=127.0.0.1:9100 \
     AEGIS_TRIGGER_URL=http://10.64.255.200:7000 \
     AEGIS_CRASH_DIR=/var/crash
 
-EXPOSE 8080 9100
-# Crash catcher setup needs root; the eBPF recorder will also need capabilities.
+EXPOSE 8080
+# The core-pipe configuration requires root inside the disposable guest.
 USER root
 
 ENTRYPOINT ["/usr/local/bin/demo-vm-entrypoint"]

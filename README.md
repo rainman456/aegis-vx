@@ -11,7 +11,7 @@ A Rust controller for testing checkpoint recovery on [Virtax](https://virtax.dev
 | [aegis-core](crates/aegis-core/src) | Rust recovery engine, fake cluster, `vx` adapter, point retention and EC2 fencing | Live guest tunnel behavior, partial disk copy cleanup |
 | [guardiand](crates/guardiand/src) | Single-workload discovery, durable phase journal, crash reports and verified cutover | Real controller interruption, worker isolation and rejoin |
 | [trigger](crates/trigger/src) | Worker-side `WhoIs` lookup over gRPC and report forwarding | Service installation and identity checks on both workers |
-| [aegis-agent](crates/aegis-agent/src) | Linux core-pipe catcher and machine identity polling | Restored core validation and eBPF recording. The events endpoint returns an empty list today |
+| [aegis-agent](crates/aegis-agent/src) | Core-pipe catcher, identity polling and 5,000-event ring with optional bpftime filter | Restored core validation and kernel tracepoints |
 | [demo-app](crates/demo-app/src) | HTTP counter held entirely in memory | Live comparison of acknowledged writes against restored state |
 
 ## Run the counter locally
@@ -30,7 +30,7 @@ curl -fsS -X POST http://127.0.0.1:8080/increment
 curl -fsS http://127.0.0.1:8080/state
 ```
 
-A fresh process starts at zero. The first increment and subsequent read should both return `{"counter":1}`. Repeated reads leave the value unchanged. Keep the listener private because the app also exposes a deliberate crash endpoint.
+A fresh process starts at zero. The first increment and subsequent read should both return `{"counter":1}`. Repeated reads leave the value unchanged. The deliberate crash endpoint is disabled by default. Enable it only in a private disposable guest with `AEGIS_DEMO_CRASH=true`.
 
 ## Build and test
 
@@ -43,7 +43,7 @@ cargo test --workspace
 cargo build --workspace --release
 ```
 
-The eBPF directory currently contains a [design note](bpf/flight-recorder/README.md). The workspace build produces no BPF object. To package the agent and counter, build Linux binaries compatible with the Debian Bookworm runtime, then run the image build from the same checkout.
+Follow the [bpftime build and local recorder test](bpf/flight-recorder/README.md) to run the optional userspace eBPF filter. The default build uses an equivalent Rust filter. To package the agent and counter, build Linux binaries compatible with the Debian Bookworm runtime, then run the image build from the same checkout.
 
 ```bash
 docker build -f deploy/Dockerfile.demo-vm -t aegis-demo:dev .
