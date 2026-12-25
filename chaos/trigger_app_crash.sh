@@ -3,4 +3,4 @@
 # Usage: APP_URL=http://host:port ./chaos/trigger_app_crash.sh
 set -euo pipefail
 : "${APP_URL:?set APP_URL to the app base URL}"
-curl -fsS -X POST "$APP_URL/simulate-crash" || true
+curl -fsS --max-time 10 -X POST "$APP_URL/simulate-crash" || { code=$?; [[ "$code" == 52 || "$code" == 56 ]] || exit "$code"; }

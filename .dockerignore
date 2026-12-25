@@ -1,0 +1,10 @@
+**
+!deploy/
+!deploy/demo-vm-entrypoint.sh
+!target/
+!target/release/
+!target/release/aegis-agent
+!target/release/demo-app
+!target/x86_64-unknown-linux-musl/
+!target/x86_64-unknown-linux-musl/release/
+!target/x86_64-unknown-linux-musl/release/trigger

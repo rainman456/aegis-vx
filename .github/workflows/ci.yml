@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -24,13 +25,32 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Format (in runner)
-        run: cargo fmt --all
+        run: cargo fmt --all -- --check
 
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       - name: Build (release)
-        run: cargo build --workspace --release
+        run: cargo build --locked --workspace --release
 
       - name: Test
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
+
+      - name: Exercise the recorder and controller restart on loopback
+        run: |
+          python3 tests/recorder.py target/release
+          python3 tests/restart.py target/release/guardiand
+
+      - name: Build pinned bpftime interpreter and check the native filter
+        run: |
+          src="$RUNNER_TEMP/bpftime"
+          git init -q "$src"
+          git -C "$src" remote add origin https://github.com/eunomia-bpf/bpftime.git
+          git -C "$src" fetch --depth=1 origin 485c1df67fe96619f8709a52860344258280ce40
+          git -C "$src" checkout --detach FETCH_HEAD
+          git -C "$src" submodule update --init --depth 1 third_party/ubpf
+          (cd "$src" && cargo build --locked --release -p bpftime_vm --features std)
+          export BPFTIME_LIB_DIR="$src/target/release"
+          cargo test --locked -p aegis-agent --features bpftime
+          cargo build --locked --release -p aegis-agent --features bpftime
+          EXPECT_POLICY=bpftime python3 tests/recorder.py target/release

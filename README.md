@@ -53,6 +53,8 @@ Use the image inside a disposable Virtax guest. Its entrypoint changes kernel co
 
 ## Test on Virtax
 
+Follow the [lab guide](deploy/LAB.md) for the process restart simulation, worker image, secret-backed host service and optional `ha.counter=true` restore check. The counter check blocks a cold boot and rejects healthy-looking restores outside the measured bounds.
+
 Start with the [AWS preflight](PLAN.md#5-aws-test-cluster) and [manual restore test](PLAN.md#6-validation-gates). Keep the controller off during the manual test. Use one workload, one route and two workers with access to the same pool.
 
 1. Make a private copy of [cluster.example.toml](deploy/cluster.example.toml). Set real addresses, storage and release information. Keep the release default for worker detection during baseline tests.

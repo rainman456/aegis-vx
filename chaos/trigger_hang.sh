@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
-# Freeze the demo app inside its machine so probes fail (hang failover path).
-# Usage: MACHINE=<machine name or id> ./chaos/trigger_hang.sh
+# Suspend only the child launched by the demo entrypoint.
 set -euo pipefail
-: "${MACHINE:?set MACHINE to the protected machine name or id}"
-vx machine exec "$MACHINE" -- kill -STOP 1
+: "${MACHINE:?set MACHINE to the disposable demo guest ID}"
+vx machine exec "$MACHINE" -- sh -eu -c '
+pid=$(cat /run/aegis-demo.pid)
+case "$pid" in ""|*[!0-9]*) exit 1;; esac
+[ "$pid" -gt 1 ]
+[ "$(readlink "/proc/$pid/exe")" = /usr/local/bin/demo-app ]
+kill -STOP "$pid"
+sleep 1
+grep -q "^State:.*T" "/proc/$pid/status"
+'

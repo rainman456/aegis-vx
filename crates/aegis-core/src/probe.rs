@@ -64,7 +64,11 @@ impl HttpProber {
             let response = String::from_utf8_lossy(&buf[..read]);
             let line = response.lines().next().unwrap_or_default();
             let code = line.split_whitespace().nth(1).unwrap_or_default();
-            if code.starts_with('2') {
+            if matches!(
+                line.split_whitespace().next(),
+                Some("HTTP/1.1" | "HTTP/1.0")
+            ) && code.parse::<u16>().is_ok_and(|n| (200..300).contains(&n))
+            {
                 Ok(())
             } else {
                 bail!("unexpected status line: {line:?}");
@@ -98,7 +102,7 @@ pub struct TunnelProber {
     pub port: u16,
 }
 impl TunnelProber {
-    async fn direct(&self, machine: &str) -> Result<bool> {
+    async fn tunnel(&self, machine: &str, path: &str) -> Result<tokio::process::Child> {
         use std::process::Stdio;
         let mut cmd = tokio::process::Command::new(&self.bin);
         if let Some(api) = &self.api {
@@ -113,10 +117,18 @@ impl TunnelProber {
             .spawn()?;
         let request = format!(
             "GET {} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
-            self.ingress.path
+            path
         );
-        let mut input = child.stdin.take().context("missing tunnel stdin")?;
-        input.write_all(request.as_bytes()).await?;
+        child
+            .stdin
+            .as_mut()
+            .context("missing tunnel stdin")?
+            .write_all(request.as_bytes())
+            .await?;
+        Ok(child)
+    }
+    async fn direct(&self, machine: &str) -> Result<bool> {
+        let mut child = self.tunnel(machine, &self.ingress.path).await?;
         let mut stdout = child.stdout.take().context("missing tunnel stdout")?;
         let mut buf = [0; 64];
         for i in 0..buf.len() {
@@ -143,6 +155,31 @@ impl Prober for TunnelProber {
             tokio::time::timeout(self.ingress.timeout, self.direct(machine)).await,
             Ok(Ok(true))
         )
+    }
+    async fn counter(&self, machine: &str) -> Result<u64> {
+        tokio::time::timeout(self.ingress.timeout, async {
+            let mut child = self.tunnel(machine, "/state").await?;
+            let mut data = Vec::new();
+            child
+                .stdout
+                .take()
+                .context("missing stdout")?
+                .take(8193)
+                .read_to_end(&mut data)
+                .await?;
+            anyhow::ensure!(data.len() <= 8192, "oversize state response");
+            let (headers, body) = std::str::from_utf8(&data)?
+                .split_once("\r\n\r\n")
+                .context("incomplete state response")?;
+            anyhow::ensure!(
+                headers.split_whitespace().nth(1) == Some("200"),
+                "state endpoint unhealthy"
+            );
+            let value: serde_json::Value = serde_json::from_str(body)?;
+            value["counter"].as_u64().context("invalid demo counter")
+        })
+        .await
+        .context("counter probe timed out")?
     }
     async fn public(&self) -> bool {
         self.ingress.public().await

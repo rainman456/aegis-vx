@@ -19,6 +19,9 @@ pub const HANG_PROBE_THRESHOLD: u32 = 3;
 pub trait Prober: Send + Sync {
     async fn probe(&self, machine: &str) -> bool;
     async fn public(&self) -> bool;
+    async fn counter(&self, _machine: &str) -> Result<u64> {
+        bail!("counter probe unavailable")
+    }
     async fn ready(&self, machine: &str) -> bool {
         self.probe(machine).await
     }
@@ -123,10 +126,20 @@ struct GuardState {
     incident: Option<Incident>,
     phase: Phase,
     cleanup: BTreeSet<String>,
+    #[serde(default)]
+    counters: BTreeMap<PointId, (u64, u64)>,
     last_forensic: Option<String>,
     transitions: std::collections::VecDeque<(u64, String)>,
 }
 
+impl GuardState {
+    fn counter_required(&self) -> bool {
+        self.spec
+            .labels
+            .get("ha.counter")
+            .is_some_and(|v| v == "true")
+    }
+}
 pub struct MachineGuard {
     cluster: Arc<dyn Cluster>,
     fencer: Arc<dyn Fencer>,
@@ -153,6 +166,7 @@ impl MachineGuard {
             incident: None,
             phase: Phase::Monitor,
             cleanup: BTreeSet::new(),
+            counters: BTreeMap::new(),
             last_forensic: None,
             transitions: Default::default(),
         };
@@ -257,6 +271,11 @@ impl MachineGuard {
             return self.resume(&mut s).await.map(TickOutcome::Failover);
         }
         s.consecutive_failures = 0;
+        let before = if s.counter_required() {
+            Some(self.prober.counter(&current).await?)
+        } else {
+            None
+        };
         let point = self.cluster.capture(&current).await?;
         if let Err(err) = self.cluster.wait_ready(&point).await {
             if let Some(i) = &mut s.incident {
@@ -266,7 +285,15 @@ impl MachineGuard {
             self.save(&mut s, "point readiness failed")?;
             return Err(err);
         }
-        let healthy = self.prober.probe(&current).await;
+        let mut healthy = self.prober.probe(&current).await;
+        if let Some(min) = before {
+            match self.prober.counter(&current).await {
+                Ok(max) if min <= max && healthy => {
+                    s.counters.insert(point.clone(), (min, max));
+                }
+                _ => healthy = false,
+            }
+        }
         s.history.record(point.clone(), healthy);
         if let Some(i) = &mut s.incident {
             i.stable = if healthy { i.stable + 1 } else { 0 };
@@ -278,6 +305,7 @@ impl MachineGuard {
         if s.incident.is_none() {
             for id in s.history.prune_targets(s.spec.keep) {
                 if self.cluster.remove_point(&id).await.is_ok() {
+                    s.counters.remove(&id);
                     s.history.forget(&id)
                 }
             }
@@ -443,6 +471,7 @@ impl MachineGuard {
                         }
                     }
                     let worker = worker.context("no healthy worker")?;
+                    let counter_required = s.counter_required();
                     let i = s.incident.as_mut().context("missing incident")?;
                     let candidates = s.history.candidates(i.trouble_seq);
                     let latest = candidates.first().context("no healthy point")?;
@@ -451,6 +480,10 @@ impl MachineGuard {
                     anyhow::ensure!(
                         !i.used_disk && i.attempts <= MAX_POINT_ATTEMPTS,
                         "retry budget exhausted"
+                    );
+                    anyhow::ensure!(
+                        memory || !counter_required,
+                        "refusing cold boot with required RAM counter"
                     );
                     i.used_disk = !memory;
                     let point = if memory {
@@ -504,7 +537,19 @@ impl MachineGuard {
                 Phase::Check(req, signal, id) => {
                     self.confirm_route(s, &old).await?;
                     self.cluster.confirm_placement(&id, &req.worker).await?;
-                    if !self.prober.ready(&id).await {
+                    let ready = self.prober.ready(&id).await;
+                    let valid = if ready && s.counter_required() {
+                        let (min, max) = *s
+                            .counters
+                            .get(&req.point)
+                            .context("missing checkpoint counter bounds")?;
+                        let restored = self.prober.counter(&id).await?;
+                        tracing::info!(min,max,restored,point=%req.point,"restore counter audit");
+                        (min..=max).contains(&restored)
+                    } else {
+                        ready
+                    };
+                    if !valid {
                         self.cluster.stop_and_remove(&id).await?;
                         let i = s.incident.as_mut().context("missing incident")?;
                         i.attempts += 1;
@@ -611,6 +656,9 @@ mod tests {
 
     #[async_trait]
     impl Prober for FakeProber {
+        async fn counter(&self, machine: &str) -> Result<u64> {
+            Ok(if machine == "mch_old" { 37 } else { 0 })
+        }
         async fn public(&self) -> bool {
             self.seen
                 .lock()
@@ -1110,5 +1158,24 @@ mod tests {
         assert_eq!(report.attempts, 1);
         drop(guard);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn healthy_http_with_reset_counter_cannot_take_traffic() {
+        let h = harness();
+        let mut protected = spec();
+        protected.labels.insert("ha.counter".into(), "true".into());
+        let guard = MachineGuard::new(
+            protected,
+            h.cluster.clone(),
+            h.fencer.clone(),
+            h.prober.clone(),
+        );
+        guard.tick().await.unwrap();
+        let err = guard.failover(Signal::Crash).await.unwrap_err();
+        assert!(err.to_string().contains("refusing cold boot"));
+        assert_eq!(h.cluster.starts().len(), 1);
+        assert!(h.cluster.routes().is_empty());
+        assert!(h.cluster.running().is_empty());
     }
 }

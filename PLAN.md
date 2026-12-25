@@ -159,7 +159,7 @@ Start the recorder with process and signal events. Add OOM victim reporting sepa
 
 ## 9. Measurement and evidence
 
-Run a continuous external writer that records timestamped successful increments and a separate reader sampling state. The [polling script](chaos/poll_state.sh) only reads. For hang tests, identify and verify the suspended demo process. The current hang script targets PID 1, which may be the supervising shell. The [worker script](chaos/kill_worker.sh) asks the controller to fence a worker directly. Record that as an operator-initiated test. Test failure detection independently.
+Run a continuous external writer that records timestamped successful increments and a separate reader sampling state. The [polling script](chaos/poll_state.sh) only reads. For hang tests, identify and verify the suspended demo process. The hang script checks the recorded child PID, executable and stopped state. The [worker script](chaos/kill_worker.sh) asks the controller to fence a worker directly. Record that as an operator-initiated test. Test failure detection independently.
 
 For each scenario target ten trials. Include unsuccessful and blocked runs. Use one external clock for fault injection and public recovery. Record first failed request, detection, fence confirmation, point selection, copy, boot, direct readiness, route change and three consecutive successful public checks. Report elapsed time from fault to the first of those three successes and the sampling interval.
 

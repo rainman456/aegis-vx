@@ -95,6 +95,15 @@ fn parse_id(json: &str) -> Result<String> {
     Ok(parsed.id)
 }
 
+fn check_ready(json: &str, point: &str) -> Result<()> {
+    let v: serde_json::Value = serde_json::from_str(json)?;
+    anyhow::ensure!(
+        v["id"] == point && v["ready"] == true && v["failed"].is_null() && v["doubtful"].is_null(),
+        "point {point} is not confirmed ready and intact"
+    );
+    Ok(())
+}
+
 fn parse_point_disks(json: &str) -> Result<Vec<PointDisk>> {
     #[derive(Deserialize)]
     struct PointView {
@@ -259,8 +268,8 @@ impl Cluster for VxCluster {
     }
 
     async fn wait_ready(&self, point: &str) -> Result<()> {
-        self.run(&["point", "wait", point]).await?;
-        Ok(())
+        let output = self.run(&["point", "wait", point, "--json"]).await?;
+        check_ready(&output, point)
     }
 
     async fn point_disks(&self, point: &str) -> Result<Vec<PointDisk>> {
@@ -349,6 +358,18 @@ impl Cluster for VxCluster {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_doubtful_and_mismatched_points() {
+        assert!(check_ready(r#"{"id":"a","ready":true}"#, "a").is_ok());
+        for bad in [
+            r#"{"id":"a","ready":true,"doubtful":"pool loss"}"#,
+            r#"{"id":"b","ready":true}"#,
+            r#"{"id":"a","ready":false}"#,
+        ] {
+            assert!(check_ready(bad, "a").is_err());
+        }
+    }
 
     #[test]
     fn parses_created_ids() {

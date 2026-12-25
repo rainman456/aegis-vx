@@ -15,6 +15,9 @@ agent_pid=$!
 trap 'kill "$agent_pid" 2>/dev/null || true; exit 0' TERM INT
 
 while true; do
-    /usr/local/bin/demo-app || true
+    /usr/local/bin/demo-app &
+    demo_pid=$!
+    echo "$demo_pid" > /run/aegis-demo.pid
+    wait "$demo_pid" || true
     sleep 1
 done

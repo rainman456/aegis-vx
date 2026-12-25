@@ -97,6 +97,15 @@ impl Config {
                 bail!("route guest_port must not be zero");
             }
         }
+        if self
+            .worker_instances
+            .values()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            != self.worker_instances.len()
+        {
+            bail!("two workers must not share the same EC2 instance ID");
+        }
         match (&self.ec2_region, self.worker_instances.is_empty()) {
             (None, true) => {}
             (None, false) => bail!("worker_instances requires ec2_region"),
@@ -281,5 +290,21 @@ mod tests {
         let bad_route =
             format!("{base}\n[[routes]]\nport = \"\"\ndevice = \"eth0\"\nguest_port = 0\n");
         assert!(Config::parse(&bad_route).is_err());
+    }
+
+    #[test]
+    fn rejects_duplicate_fence_targets() {
+        let err = Config::parse(
+            r#"
+workers=["a","b"]
+probe_url="http://localhost/health"
+ec2_region="eu-west-1"
+[worker_instances]
+a="i-1234567890abcdef0"
+b="i-1234567890abcdef0"
+"#,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("same EC2"));
     }
 }

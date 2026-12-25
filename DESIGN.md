@@ -24,7 +24,7 @@ The journal uses a local file lock, private files, fsync and atomic rename on Li
 
 - Fly.io's [Making Machines Move](https://fly.io/blog/machine-migrations/) describes migration as a state machine and discusses preserving network identity. Aegis preserves only the ingress endpoint. The guest address and existing connections can change. This is recovery from a previous point, with possible data loss.
 - Fly.io's [Volume Expansion and Snapshot Restores](https://fly.io/blog/volumes-expand-restore/) motivates a separate restore drill. The manual counter test in [PLAN.md](PLAN.md#manual-restore-procedure) distinguishes resuming memory from a fresh boot using known writes.
-- AWS's [SnapStart article](https://aws.amazon.com/blogs/compute/reducing-java-cold-starts-on-aws-lambda-functions-with-snapstart/) describes application hooks around restoration. A useful next check is whether the restored app can reconnect to a dependency before taking traffic. The current HTTP readiness test only proves that the handler answers.
+- AWS's [SnapStart article](https://aws.amazon.com/blogs/compute/reducing-java-cold-starts-on-aws-lambda-functions-with-snapstart/) describes application hooks around restoration. A useful next check is whether the restored app can reconnect to a dependency before taking traffic. The demo implements a bounded application state check across capture and restore. Generic HTTP readiness alone only proves the handler answers.
 
 ## Operational boundaries
 

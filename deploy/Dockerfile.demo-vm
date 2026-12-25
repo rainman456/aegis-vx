@@ -1,15 +1,15 @@
-# Draft OCI image for the protected demo machine.
+# OCI image for the protected demo machine.
 # Build from the repository root: docker build -f deploy/Dockerfile.demo-vm .
 # Expects Linux release binaries built in CI (`cargo build --workspace --release`).
 FROM debian:bookworm-slim
 
-COPY target/release/demo-app /usr/local/bin/demo-app
-COPY target/release/aegis-agent /usr/local/bin/aegis-agent
+COPY --chmod=0755 target/release/demo-app /usr/local/bin/demo-app
+COPY --chmod=0755 target/release/aegis-agent /usr/local/bin/aegis-agent
 COPY deploy/demo-vm-entrypoint.sh /usr/local/bin/demo-vm-entrypoint
 
 RUN ln -s /usr/local/bin/aegis-agent /usr/local/bin/aegis \
     && chmod 0755 /usr/local/bin/demo-vm-entrypoint \
-    && mkdir -p /var/crash
+    && mkdir -p /run /var/crash
 
 ENV AEGIS_DEMO_BIND=0.0.0.0:8080 \
     AEGIS_DEMO_RECORD=true \
